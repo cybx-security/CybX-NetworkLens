@@ -20,12 +20,14 @@ try:
     from scanner import get_nmap_version, nmap_environment_warnings, check_privileges, resolve_nmap
     from npcap import is_windows, is_npcap_installed
     from version import __version__
+    from updater import trust_source
 except ImportError:
     from .paths import (config_candidates, resolve_output_dir, is_frozen, app_dir,
                         bundle_root, claim_for_owner)
     from .scanner import get_nmap_version, nmap_environment_warnings, check_privileges, resolve_nmap
     from .npcap import is_windows, is_npcap_installed
     from .version import __version__
+    from .updater import trust_source
 
 
 def environment_summary(config: Optional[dict] = None) -> str:
@@ -37,6 +39,7 @@ def environment_summary(config: Optional[dict] = None) -> str:
         f"App folder: {app_dir()}",
         f"Bundle root: {bundle_root()}",
         f"Elevated: {check_privileges()}",
+        f"Update checks trust: {trust_source()}",
     ]
     if is_windows():
         lines.append(f"Npcap installed: {is_npcap_installed()}")

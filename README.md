@@ -266,6 +266,11 @@ every file `binaries\windows\` must contain is in
    ```cmd
    pip install -r requirements.txt
    ```
+   Besides PyInstaller this brings in two packages the build bundles into the
+   app: `sv-ttk` (the window theme) and `truststore` (Check for Updates
+   verifies GitHub against Windows' own certificate store, so it works behind
+   firewalls that inspect HTTPS). The build self-test fails if `truststore`
+   is missing from the bundle.
 4. Run the build script:
    ```cmd
    build\build_windows.bat
@@ -790,6 +795,7 @@ nothing — but you'll miss SNMP/IPMI/TFTP (UDP), OS fingerprints, and topology.
 | Build fails | Make sure Python and pip are on PATH; run `pip install -r requirements.txt` |
 | Windows scan says "requires root privileges" or runs TCP-connect only | Npcap isn't installed — the app and installer point you to npcap.com |
 | Build ends with `INSTALLER NOT BUILT` | NSIS isn't installed — `winget install NSIS.NSIS`, then re-run the build |
+| Check for Updates says GitHub's certificate could not be verified | Versions before 1.3.7 verified with OpenSSL's own CA list, which doesn't know a firewall's HTTPS-inspection certificate. Download 1.3.7 or later from the [releases page](https://github.com/cybx-security/CybX-NetworkLens/releases) once; from then on updates verify against the operating system's certificate store, like a browser. If it still fails on 1.3.7+, github.com won't open in a browser on that machine either: check the network's HTTPS inspection and the computer's clock |
 | Windows SmartScreen / antivirus blocks the installer or .exe | Unsigned PyInstaller binaries often trip heuristics on first run — **More info > Run anyway**, or whitelist it |
 | Slow startup of the portable GUI | A single-file exe unpacks to temp on each launch. The installed version doesn't — use the installer |
 | Target box says "couldn't work out your network" | nmap couldn't list interfaces (on Windows usually Npcap missing); type the target by hand |

@@ -611,6 +611,35 @@ with tempfile.TemporaryDirectory() as d:
 assert updater.can_self_update() is False, "from source we can't replace ourselves"
 print("Latest release found, installer verified, corrupt/unverifiable downloads refused")
 
+# Certificate trust: the OS store via truststore, and still strict - a server
+# the machine does not trust is refused with a message that says what to do.
+import ssl, subprocess, sys as _sys
+_ctx = updater._ssl_context()
+assert _ctx.verify_mode == ssl.CERT_REQUIRED and _ctx.check_hostname, "updater must verify certificates"
+if _sys.version_info >= (3, 10):
+    assert "truststore" in updater.trust_source(), \
+        "truststore must be installed (pip install -r requirements.txt): " + updater.trust_source()
+with tempfile.TemporaryDirectory() as d:
+    _key, _crt = os.path.join(d, "k.pem"), os.path.join(d, "c.pem")
+    _gen = subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
+                           "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1",
+                           "-keyout", _key, "-out", _crt], capture_output=True)
+    assert _gen.returncode == 0, _gen.stderr.decode(errors="replace")
+    _sctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); _sctx.load_cert_chain(_crt, _key)
+    _tls = HTTPServer(("127.0.0.1", 0), _FakeGitHub)
+    _tls.socket = _sctx.wrap_socket(_tls.socket, server_side=True)
+    threading.Thread(target=_tls.serve_forever, daemon=True).start()
+    _real_api = updater.API_BASE
+    updater.API_BASE = f"https://127.0.0.1:{_tls.server_port}"
+    try:
+        updater.check_for_update("1.1.0"); raise AssertionError("a self-signed GitHub must be refused")
+    except updater.UpdateError as e:
+        assert "certificate could not be verified" in str(e) and updater.RELEASES_PAGE in str(e), str(e)
+    finally:
+        updater.API_BASE = _real_api
+        _tls.shutdown()
+print(f"Certificate trust: {updater.trust_source()}; untrusted servers refused with a readable reason")
+
 print("\n=== Testing Elevation Helpers (macOS/Linux) ===")
 import elevate, shlex
 script = elevate.applescript_for(["/Applications/CybX NetworkLens.app/Contents/MacOS/networklens-gui"],

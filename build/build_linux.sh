@@ -69,6 +69,7 @@ pyinstaller \
     --hidden-import gui \
     --hidden-import local_analyzer \
     --hidden-import selftest \
+    --hidden-import truststore \
     --paths src \
     src/main.py
 
@@ -90,6 +91,7 @@ pyinstaller \
     --collect-all sv_ttk \
     --hidden-import local_analyzer \
     --hidden-import selftest \
+    --hidden-import truststore \
     --paths src \
     src/gui.py
 

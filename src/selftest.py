@@ -37,6 +37,7 @@ try:
     from output import create_insights_report, create_nmap_chat_events
     from paths import icon_path
     from version import __version__
+    import updater
 except ImportError:
     from .scanner import (build_nmap_command, resolve_nmap, get_nmap_version,
                           missing_runtime_dlls, exit_code_hint, format_command,
@@ -46,6 +47,7 @@ except ImportError:
     from .output import create_insights_report, create_nmap_chat_events
     from .paths import icon_path
     from .version import __version__
+    from . import updater
 
 
 SELF_TEST_TARGET = "127.0.0.1"
@@ -133,6 +135,23 @@ def run_self_test(log: Callable[[str], None] = print) -> Tuple[bool, List[str]]:
             "The app icon is not bundled (packaging\\icon\\icon.ico). The build "
             "must pass --add-data \"packaging\\icon;packaging\\icon\"."
         )
+
+    # ---- 1d. Do update checks trust what the operating system trusts? ----
+    # Check for Updates talks to GitHub over HTTPS. Without truststore the
+    # connection is verified against OpenSSL's own CA list, which fails behind
+    # a firewall that inspects HTTPS with a company certificate (and on Windows
+    # machines whose root store never fetched GitHub's root) while every
+    # browser on the machine works. A build that cannot check for updates
+    # cannot be fixed in the field by an update, so a frozen build is held to it.
+    trust = updater.trust_source()
+    if frozen and "truststore" not in trust:
+        failures.append(
+            "The updater's certificate trust is not bundled: the truststore package is "
+            "missing, so Check for Updates will fail with 'certificate verify failed' on "
+            "networks that inspect HTTPS. Run pip install -r requirements.txt and rebuild."
+        )
+    else:
+        log(f"[+] Update checks verify GitHub against the {trust}.")
 
     log("")
 

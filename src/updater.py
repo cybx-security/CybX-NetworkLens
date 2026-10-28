@@ -7,7 +7,9 @@ SHA256SUMS, and installs it:
   Windows  runs the installer silently with /RELAUNCH
   macOS    mounts the DMG, swaps the .app bundle in place, relaunches
   Linux    unpacks the tar.gz over the installed files, relaunches
-Only the stdlib is used (urllib), so this adds nothing to the build.
+Requests go through urllib with certificate trust handed to the operating
+system (the truststore package), so the app trusts exactly the certificates
+the customer's browser trusts - see _ssl_context for why that matters.
 
 Releases are unsigned for now: integrity rests on HTTPS to GitHub plus the
 published checksums. Anything that can publish a release to the repository
@@ -23,6 +25,7 @@ import os
 import platform
 import re
 import shutil
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -63,6 +66,72 @@ def _asset_pattern() -> re.Pattern:
 
 _VERSION_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)")
 _TIMEOUT = 30  # seconds per request
+
+
+def _ssl_context() -> ssl.SSLContext:
+    """
+    The certificate trust every request to GitHub is verified against.
+
+    Python's stock context verifies with OpenSSL against its own CA list.
+    On a customer machine that is the wrong list: a firewall or security
+    appliance that inspects HTTPS presents the company's own certificate,
+    which Windows trusts (it was pushed by group policy) and OpenSSL has
+    never heard of; and OpenSSL never asks Windows to fetch a missing root
+    or intermediate the way Edge does. Both end as "certificate verify
+    failed" on a machine where every browser opens github.com fine.
+
+    truststore hands verification to the operating system - SChannel on
+    Windows, the Security framework on macOS, the distro's bundle on Linux -
+    so the app trusts what the machine trusts, no more and no less. Without
+    it (a source checkout that skipped requirements.txt, or Python < 3.10)
+    the stock context is used; the build self-test refuses to ship that.
+    """
+    try:
+        import truststore
+        return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    except ImportError:
+        return ssl.create_default_context()
+
+
+def trust_source() -> str:
+    """Where certificate trust comes from, for the self-test and support bundle."""
+    try:
+        import truststore
+        return f"operating system certificate store (truststore {truststore.__version__})"
+    except ImportError:
+        return "Python's own CA list (truststore is not installed)"
+
+
+_opener: Optional[urllib.request.OpenerDirector] = None
+
+
+def _open(url: str, current_version: str):
+    """GET url with the app's User-Agent and OS certificate trust. Proxies
+    come from the environment and, on Windows, the system proxy settings."""
+    global _opener
+    if _opener is None:
+        _opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=_ssl_context()))
+    return _opener.open(_request(url, current_version), timeout=_TIMEOUT)
+
+
+def _describe(e: Exception) -> str:
+    """
+    A failed request's reason, fit to show the user.
+
+    A certificate failure gets its own text: it is the one failure where the
+    customer's browser works and the app does not, and "CERTIFICATE_VERIFY_FAILED"
+    tells them nothing about what to do.
+    """
+    reason = getattr(e, "reason", e)
+    if isinstance(reason, ssl.SSLCertVerificationError) or "CERTIFICATE_VERIFY_FAILED" in str(reason):
+        detail = getattr(reason, "verify_message", None) or str(reason)
+        return ("GitHub's certificate could not be verified from this computer, so the "
+                f"connection was refused rather than trusted ({detail}). Usually a firewall "
+                "or security appliance on this network is inspecting HTTPS traffic with a "
+                "certificate this computer does not trust, or the computer's clock or root "
+                "certificates are out of date. If github.com opens in a browser here, download "
+                f"the update from {RELEASES_PAGE} instead.")
+    return str(reason)
 
 
 class UpdateError(Exception):
@@ -116,7 +185,7 @@ def check_for_update(current_version: str) -> Tuple[Release, bool]:
     """
     url = f"{API_BASE}/repos/{REPO}/releases/latest"
     try:
-        with urllib.request.urlopen(_request(url, current_version), timeout=_TIMEOUT) as resp:
+        with _open(url, current_version) as resp:
             data = json.loads(resp.read(4 << 20).decode("utf-8"))
     except urllib.error.HTTPError as e:
         if e.code == 404:
@@ -130,9 +199,9 @@ def check_for_update(current_version: str) -> Tuple[Release, bool]:
                               "Try again in an hour.")
         raise UpdateError(f"GitHub answered HTTP {e.code} while checking for updates.")
     except urllib.error.URLError as e:
-        raise UpdateError(f"Cannot reach GitHub to check for updates: {e.reason}")
+        raise UpdateError(f"Cannot reach GitHub to check for updates: {_describe(e)}")
     except (OSError, ValueError) as e:
-        raise UpdateError(f"Could not read the release information: {e}")
+        raise UpdateError(f"Could not read the release information: {_describe(e)}")
 
     tag = str(data.get("tag_name", ""))
     release = Release(
@@ -242,10 +311,10 @@ def can_self_update() -> bool:
 def _expected_sum(release: Release, current_version: str) -> str:
     """The installer's checksum from the release's SHA256SUMS (sha256sum format)."""
     try:
-        with urllib.request.urlopen(_request(release.sums_url, current_version), timeout=_TIMEOUT) as resp:
+        with _open(release.sums_url, current_version) as resp:
             text = resp.read(1 << 20).decode("utf-8", errors="replace")
     except (urllib.error.URLError, OSError) as e:
-        raise UpdateError(f"Could not fetch the release's checksum list: {e}")
+        raise UpdateError(f"Could not fetch the release's checksum list: {_describe(e)}")
     for line in text.splitlines():
         fields = line.split()
         if len(fields) != 2:
@@ -278,7 +347,7 @@ def download_installer(release: Release, dest_dir: str, current_version: str,
     digest = hashlib.sha256()
     done = 0
     try:
-        with urllib.request.urlopen(_request(release.asset_url, current_version), timeout=_TIMEOUT) as resp, \
+        with _open(release.asset_url, current_version) as resp, \
                 open(path, "wb") as out:
             total = int(resp.headers.get("Content-Length") or release.asset_size or 0)
             while True:
@@ -295,7 +364,7 @@ def download_installer(release: Release, dest_dir: str, current_version: str,
             path.unlink()
         except OSError:
             pass
-        raise UpdateError(f"Download interrupted: {e}")
+        raise UpdateError(f"Download interrupted: {_describe(e)}")
 
     got = digest.hexdigest()
     if got != want:

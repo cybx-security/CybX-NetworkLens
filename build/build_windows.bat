@@ -246,6 +246,7 @@ python -m PyInstaller ^
     --hidden-import gui ^
     --hidden-import local_analyzer ^
     --hidden-import selftest ^
+    --hidden-import truststore ^
     --paths src ^
     src\main.py >> "%LOG_FILE%" 2>&1
 
@@ -277,6 +278,7 @@ python -m PyInstaller ^
     --collect-all sv_ttk ^
     --hidden-import local_analyzer ^
     --hidden-import selftest ^
+    --hidden-import truststore ^
     --paths src ^
     src\gui.py >> "%LOG_FILE%" 2>&1
 

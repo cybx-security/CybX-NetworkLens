@@ -38,7 +38,7 @@ datas = [
     (os.path.join(ROOT, 'installers'), 'installers'),
     (os.path.join(ROOT, 'packaging', 'icon'), os.path.join('packaging', 'icon')),
 ]
-hiddenimports = ['gui', 'local_analyzer', 'selftest']
+hiddenimports = ['gui', 'local_analyzer', 'selftest', 'truststore']
 
 # The Sun Valley ttk theme is Tcl files inside the sv_ttk package; PyInstaller
 # only finds the Python side on its own.

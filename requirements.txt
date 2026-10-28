@@ -1,6 +1,11 @@
 # CybX NetworkLens dependencies
-# Runtime: the standard library (tkinter, subprocess, xml, json) plus sv-ttk,
-# the Sun Valley ttk theme the GUI's look comes from (pure Tcl, no compiled code).
+# Runtime: the standard library (tkinter, subprocess, xml, json) plus
+#   sv-ttk      the Sun Valley ttk theme the GUI's look comes from (pure Tcl)
+#   truststore  Check for Updates verifies GitHub against the operating
+#               system's certificate store instead of OpenSSL's own list, so
+#               it works behind firewalls that inspect HTTPS (pure Python)
+# The build self-test fails if truststore did not make it into the bundle.
 # PyInstaller is only needed to build the standalone executables.
 sv-ttk>=2.6
+truststore>=0.10
 pyinstaller>=6.0.0

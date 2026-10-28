@@ -15,5 +15,6 @@ jobs:
           python-version: "3.12"
       # The tests build real nmap command lines, which needs an nmap to resolve.
       - run: sudo apt-get update && sudo apt-get install -y nmap
+      - run: pip install -r requirements.txt
       - run: python -m py_compile src/*.py test_modules.py
       - run: python test_modules.py

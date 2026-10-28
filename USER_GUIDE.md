@@ -61,6 +61,13 @@ needs to be in your Applications folder, not running from the downloaded disk im
 checks once when it starts and mentions an available update in the status bar; it never
 installs anything until you say yes.
 
+If the check says GitHub's certificate could not be verified, your network's firewall is
+inspecting HTTPS traffic. Versions before 1.3.7 couldn't cope with that: download the
+current version once from the
+[releases page](https://github.com/cybx-security/CybX-NetworkLens/releases) and install
+it over the old one (your settings and reports are kept). From then on updates verify
+against your computer's own certificate store, the same way your browser does.
+
 ---
 
 ## Running a scan
