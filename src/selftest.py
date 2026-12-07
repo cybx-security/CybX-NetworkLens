@@ -38,6 +38,7 @@ try:
     from paths import icon_path
     from version import __version__
     import updater
+    import childguard
 except ImportError:
     from .scanner import (build_nmap_command, resolve_nmap, get_nmap_version,
                           missing_runtime_dlls, exit_code_hint, format_command,
@@ -48,6 +49,7 @@ except ImportError:
     from .paths import icon_path
     from .version import __version__
     from . import updater
+    from . import childguard
 
 
 SELF_TEST_TARGET = "127.0.0.1"
@@ -152,6 +154,21 @@ def run_self_test(log: Callable[[str], None] = print) -> Tuple[bool, List[str]]:
         )
     else:
         log(f"[+] Update checks verify GitHub against the {trust}.")
+
+    # ---- 1e. Windows: does nmap die when the app is force-closed? ----
+    # nmap is put in a kill-on-close job object so Task Manager "End task" or
+    # a crash takes it down too (see childguard). That is hand-written ctypes
+    # against the Win32 API: a wrong struct layout fails silently in the field,
+    # leaving nmap running for hours, so prove it on the real OS here.
+    if platform.system().lower() == "windows":
+        job_problem = childguard.windows_job_self_check()
+        if job_problem:
+            failures.append(
+                "nmap would keep running after the app is force-closed: the Windows "
+                f"job object check failed ({job_problem}). See src/childguard.py."
+            )
+        else:
+            log("[+] A force-closed app takes nmap down with it (job object works).")
 
     log("")
 

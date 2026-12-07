@@ -7,6 +7,7 @@ nmap's verbose output is streamed back to the GUI via a thread-safe queue
 and parsed for progress percentages.
 """
 
+import atexit
 import csv
 import json
 from datetime import datetime
@@ -54,6 +55,7 @@ try:
     import diagnostics
     import ui_theme
     import clipboard
+    import childguard
 except ImportError:
     from .scanner import (build_nmap_command, check_privileges, get_nmap_version,
                           nmap_environment_warnings, exit_code_hint, rate_limit_warning,
@@ -82,6 +84,7 @@ except ImportError:
     from . import diagnostics
     from . import ui_theme
     from . import clipboard
+    from . import childguard
 
 
 PROGRESS_RE = re.compile(r"About ([\d.]+)% done", re.IGNORECASE)
@@ -136,6 +139,15 @@ class ScannerGUI:
         self._apply_theme()
         self._build_ui()
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
+        # macOS Cmd+Q, Dock > Quit and logout don't send WM_DELETE_WINDOW. Left
+        # unhandled, Tk runs "exit", which skips on_close and leaves nmap
+        # scanning in the background (as root, on the release build).
+        if platform.system() == "Darwin":
+            self.root.createcommand("::tk::mac::Quit", self.on_close)
+        # Anything that still ends the process without on_close: stop nmap
+        # and remove its temp file on the way out (see childguard).
+        childguard.install()
+        atexit.register(self._cleanup_at_exit)
         for msg in config_messages:
             self._log(msg, "warn" if msg.startswith("[!]") else "info")
         self._log(f"[*] Reports are saved to: {self.output_dir}", "info")
@@ -910,10 +922,16 @@ class ScannerGUI:
             self.event_queue.put(("done", {"error": f"Failed to launch nmap: {e}"}))
             return
 
-        assert self.proc.stdout is not None
-        for line in self.proc.stdout:
-            self.event_queue.put(("line", line.rstrip()))
-        self.proc.wait()
+        warning = childguard.track(self.proc)
+        if warning:
+            self.event_queue.put(("line", f"[!] {warning}"))
+        try:
+            assert self.proc.stdout is not None
+            for line in self.proc.stdout:
+                self.event_queue.put(("line", line.rstrip()))
+            self.proc.wait()
+        finally:
+            childguard.untrack(self.proc)
         rc = self.proc.returncode
 
         xml = ""
@@ -995,6 +1013,11 @@ class ScannerGUI:
             self._kill_nmap(self.proc, "quit")
             self._remove_xml_tmp()
         self.root.destroy()
+
+    def _cleanup_at_exit(self) -> None:
+        """atexit: the process is ending some way other than on_close."""
+        childguard.kill_all()
+        self._remove_xml_tmp()
 
     def _kill_nmap(self, proc, reason: str) -> None:
         """

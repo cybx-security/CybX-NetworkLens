@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Quick test script for the CybX NetworkLens modules."""
 
+import os
 import sys
 from pathlib import Path
 
@@ -739,5 +740,67 @@ for key in ("host", "os_guess", "port", "protocol", "nse_results", "risk"):
     assert key in te["nmap"], f"test event missing nmap.{key} (Insight contract)"
 assert "summary" in te["ai_assessment"] and "\n" not in json.dumps(te, separators=(",", ":"))
 print("Test event keeps the nmap_chat contract and is single-line")
+
+print("\n=== Testing nmap Dies With the App (childguard) ===")
+import subprocess, time, signal as _signal, platform as _platform
+import childguard
+_sleeper = [sys.executable, "-c", "import time; time.sleep(60)"]
+
+def _gone(pid, within=10.0):
+    end = time.time() + within
+    while time.time() < end:
+        try:
+            if _platform.system() == "Windows":
+                out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}"], capture_output=True, text=True).stdout
+                if str(pid) not in out:
+                    return True
+            else:
+                os.kill(pid, 0)
+                # A zombie still answers kill(0); it is dead for our purposes.
+                st = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout
+                if not st.strip() or st.strip().startswith("Z"):
+                    return True
+        except OSError:
+            return True
+        time.sleep(0.2)
+    return False
+
+# In-process: kill_all stops what is tracked, and untracked is left alone.
+a = subprocess.Popen(_sleeper); b = subprocess.Popen(_sleeper)
+assert childguard.track(a) is None, "job object setup failed"
+childguard.track(b); childguard.untrack(b)
+childguard.kill_all()
+assert a.poll() is not None, "a tracked child survived kill_all"
+assert b.poll() is None, "an untracked child was killed"
+b.kill(); b.wait()
+
+# The app process ends without on_close: its tracked child must go with it.
+_child = r"""
+import sys, time, subprocess
+sys.path.insert(0, sys.argv[1])
+import childguard
+childguard.install()
+p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+childguard.track(p)
+print(p.pid, flush=True)
+if sys.argv[2] == "exit":
+    raise SystemExit(0)
+time.sleep(60)
+"""
+_how = ["exit"] + (["hard_kill"] if _platform.system() == "Windows" else ["sigterm", "sighup"])
+for how in _how:
+    app = subprocess.Popen([sys.executable, "-c", _child, str(Path(__file__).parent / "src"), how],
+                           stdout=subprocess.PIPE, text=True)
+    nmap_pid = int(app.stdout.readline())
+    if how == "sigterm":
+        app.send_signal(_signal.SIGTERM)
+    elif how == "sighup":
+        app.send_signal(_signal.SIGHUP)
+    elif how == "hard_kill":
+        app.kill()  # TerminateProcess: no Python code runs, only the job object can help
+    app.wait(timeout=15)
+    assert _gone(nmap_pid), f"child left running after the app ended by {how}"
+assert childguard.windows_job_self_check() is None
+print(f"Tracked children die with the app on: {', '.join(_how)}")
 
 print("\n✅ All tests passed!")
